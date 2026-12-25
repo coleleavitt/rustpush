@@ -116,7 +116,7 @@ pub struct StatusKitState {
 impl StatusKitState {
     fn build_aps_message_for(&self, channel: &APSChannelIdentifier, join: bool) -> APSChannel {
         let Some(recent) = self.recent_channels.iter().find(|c| &c.identifier == channel) else {
-            panic!("No saved channel for identifier!")
+            warn!("StatusKit: no saved channel for identifier — using last_msg_ns=0 (will replay)"); return APSChannel { identifier: channel.clone(), last_msg_ns: 0, subscribe: join };
         };
 
         APSChannel {
@@ -733,7 +733,7 @@ impl<T: AnisetteProvider + Send + Sync + 'static> StatusKitClient<T> {
                 let Some(channel) = &channel else { return Ok(None) };
                 debug!("Got statuskit message {inner:?} on channel {}", encode_hex(&channel.id));
                 let mut state = self.state.write().await;
-                let Some(referenced_channel) = state.keys.get_mut(&base64_encode(&channel.id)) else { panic!("Channel not found!") };
+                let Some(referenced_channel) = state.keys.get_mut(&base64_encode(&channel.id)) else { warn!("StatusKit: presence msg arrived before keysharing for channel={} — dropping", encode_hex(&channel.id)); return Ok(None); };
 
                 let key = referenced_channel.get_key(inner.ratchet)?;
 

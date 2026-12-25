@@ -1228,8 +1228,13 @@ async fn open_socket() -> Result<(TlsStream<TcpStream>, Option<APSPackedEncoder>
     let hostcount = get_bag(APNS_BAG, "APNSCourierHostcount").await?.as_unsigned_integer().unwrap();
     let hostname = get_bag(APNS_BAG, "APNSCourierHostname").await?.into_string().unwrap();
 
-    let domain = format!("{}-{}", rand::thread_rng().gen_range(1..hostcount), hostname);
-    
+    let shard = std::env::var("RP_COURIER_SHARD").ok().and_then(|s| s.parse::<u32>().ok());
+    let domain = match shard {
+        Some(s) if s >= 1 && (s as u64) < hostcount => format!("{}-{}", s, hostname),
+        _ => format!("{}-{}", rand::thread_rng().gen_range(1..hostcount), hostname),
+    };
+    log::info!("courier shard: domain={domain} hostcount={hostcount} hostname={hostname}");
+
     let dnsname = ServerName::try_from(hostname).unwrap();
     
     let stream = TcpStream::connect((domain.as_str(), APNS_PORT).to_socket_addrs()?.next().unwrap()).await?;
@@ -1240,6 +1245,7 @@ async fn open_socket() -> Result<(TlsStream<TcpStream>, Option<APSPackedEncoder>
 
     if let Some(protocol) = stream.get_ref().1.alpn_protocol() {
         let protocol = std::str::from_utf8(protocol).unwrap();
+        log::info!("negotiated ALPN: {protocol:?}");
         if protocol.starts_with("apns-pack-v1") {
             if protocol.contains(":") {
                 let mut parts = protocol.split(":");
@@ -1527,6 +1533,25 @@ impl APSConnectionResource {
     }
 
     pub async fn send(&self, message: APSMessage) -> Result<(), PushError> {
+        // Diagnostic: summarize outgoing commands.
+        {
+            let desc = match &message {
+                APSMessage::Connect { token, certificate, nonce, signature, .. } => format!(
+                    "Connect token={} cert={} nonce={} sig={}",
+                    token.as_ref().map(|t| t.len()).unwrap_or(0),
+                    certificate.as_ref().map(|c| c.len()).unwrap_or(0),
+                    nonce.as_ref().map(|n| n.len()).unwrap_or(0),
+                    signature.as_ref().map(|s| s.len()).unwrap_or(0),
+                ),
+                APSMessage::SetState { state } => format!("SetState {state}"),
+                APSMessage::Filter { enabled, ignored, opportunistic, paused, .. } => format!(
+                    "Filter enabled={} ignored={} opp={} paused={}",
+                    enabled.len(), ignored.len(), opportunistic.len(), paused.len(),
+                ),
+                _ => "other".to_string(),
+            };
+            log::info!("SEND: {desc}");
+        }
         info!("Attempting to send");
         // during init can be none
         if let Some(manager) = self.get_manager().await {

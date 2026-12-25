@@ -357,7 +357,7 @@ impl From<RemoteCloudMessage> for CloudMessage {
     fn from(value: RemoteCloudMessage) -> Self {
         Self {
             message: match value.r#type {
-                1..=2 => CloudMessageType::Message { 
+                0..=2 => CloudMessageType::Message {
                     reaction: value.r#type == 2, 
                     proto: Message::decode(&**value.msg_proto).unwrap(), 
                     proto2: value.msg_proto_2.map(|i| Message::decode(&**i).unwrap()), 

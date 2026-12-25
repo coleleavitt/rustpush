@@ -79,6 +79,11 @@ quinn = { path = "./third_party/quinn/quinn" }
 prost-build = { version = "0.12.0" }
 
 [[bin]]
+name = "rustpush-e2e"
+required-features = ["macos-validation-data"]
+path = "src/e2e.rs"
+
+[[bin]]
 name = "rustpush-test"
 required-features = ["macos-validation-data"]
 path = "src/test.rs"
